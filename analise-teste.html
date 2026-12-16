@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste de análise por vídeo — Método Pleno</title>
+<style>
+:root{--azul:#12264a;--dourado:#c9a24a;--creme:#f7f1e3;--verde:#2e8b57;--verm:#c0392b;--amar:#d9a400;--txt:#1d2433}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--creme);color:var(--txt);font-size:18px;line-height:1.4}
+header{background:linear-gradient(135deg,#0d1b36,#1c3a6b);color:#fff;padding:18px 16px}
+header h1{margin:0;font-size:22px}
+header p{margin:4px 0 0;color:#e7d8aa;font-size:15px}
+main{max-width:720px;margin:0 auto;padding:12px}
+.card{background:#fff;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.card h2{margin:0 0 8px;font-size:19px;color:var(--azul)}
+button{font-size:18px;font-weight:700;padding:14px 16px;border-radius:12px;border:0;background:var(--azul);color:#fff;width:100%;margin-top:8px}
+button.sec{background:#fff;color:var(--azul);border:2px solid var(--azul)}
+button:disabled{opacity:.45}
+select,input[type=file]{font-size:17px;width:100%;padding:10px;margin:4px 0 10px;border:1px solid #b9b2a0;border-radius:10px;background:#fff}
+label{font-weight:700;font-size:16px;display:block;margin-top:6px}
+.st{padding:10px 12px;border-radius:10px;background:#eef2f9;margin-top:8px;font-size:17px}
+.ok{background:#e3f4ea;color:#14562f}.err{background:#fbe5e1;color:#8a1f12}.warn{background:#fff3cf;color:#6b4f00}
+.bar{height:16px;background:#e1e4ec;border-radius:8px;overflow:hidden;margin-top:8px}
+.bar>div{height:100%;width:0;background:var(--dourado)}
+canvas{width:100%;height:auto;border-radius:10px;background:#111;display:block;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:16px;margin-top:8px}
+td,th{border-bottom:1px solid #e4e0d3;padding:6px 4px;text-align:center}
+th{color:var(--azul)}
+textarea{width:100%;height:230px;font-size:14px;margin-top:8px;border-radius:10px;border:1px solid #b9b2a0;padding:8px}
+.net{font-weight:700}
+small{color:#5b6376}
+</style>
+</head>
+<body>
+<header>
+  <h1>Teste de análise por vídeo</h1>
+  <p>Método Pleno · página de teste (não faz parte do app)</p>
+</header>
+<main>
+
+<div class="card">
+  <h2>Conexão agora</h2>
+  <div id="net" class="st net"></div>
+</div>
+
+<div class="card">
+  <h2>1. Preparar</h2>
+  <small>Precisa de internet só nesta etapa. Baixa o modelo de reconhecimento do corpo (cerca de 15 MB) e guarda no celular.</small>
+  <label for="modelo">Modelo</label>
+  <select id="modelo">
+    <option value="0">Leve (mais rápido)</option>
+    <option value="1" selected>Completo (mais preciso)</option>
+  </select>
+  <button id="btnPrep">Preparar</button>
+  <div id="stPrep" class="st">Ainda não preparado.</div>
+</div>
+
+<div class="card">
+  <h2>2. Escolher o vídeo</h2>
+  <input type="file" id="arq" accept="video/*">
+  <label for="medida">O que medir</label>
+  <select id="medida">
+    <option value="J-E">Joelho esquerdo (quadril–joelho–tornozelo)</option>
+    <option value="J-D">Joelho direito</option>
+    <option value="C-E">Cotovelo esquerdo (ombro–cotovelo–punho)</option>
+    <option value="C-D">Cotovelo direito</option>
+  </select>
+  <label for="fps">Quadros por segundo analisados</label>
+  <select id="fps">
+    <option value="10">10 (mais rápido)</option>
+    <option value="15" selected>15</option>
+    <option value="20">20</option>
+    <option value="30">30 (mais lento)</option>
+  </select>
+  <button id="btnAn" disabled>Analisar vídeo</button>
+  <button id="btnCancel" class="sec" disabled>Cancelar</button>
+  <div class="bar"><div id="prog"></div></div>
+  <div id="stAn" class="st">Escolha um vídeo e toque em Analisar.</div>
+  <canvas id="cv" width="360" height="640"></canvas>
+</div>
+
+<div class="card" id="cardRes" style="display:none">
+  <h2>3. Resultado</h2>
+  <div id="resumo"></div>
+  <canvas id="graf" width="680" height="300" style="background:#fff;border:1px solid #ddd"></canvas>
+  <div id="tabReps"></div>
+  <label for="txt">Texto para me enviar (toque em Copiar e cole na conversa)</label>
+  <textarea id="txt" readonly></textarea>
+  <button id="btnCopy">Copiar resultado</button>
+</div>
+
+<video id="vid" playsinline muted preload="auto" style="display:none"></video>
+</main>
+
+<script src="pose.js"></script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const CONN=[[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+let pose=null,poseModel=null,ready=false,cancel=false,lastRes=null;
+
+function net(){const on=navigator.onLine;const e=$('net');
+  e.textContent=on?'🌐 Com internet':'✈️ Sem internet (modo offline)';
+  e.className='st net '+(on?'warn':'ok');}
+window.addEventListener('online',net);window.addEventListener('offline',net);net();
+
+function setSt(id,msg,cls){const e=$(id);e.textContent=msg;e.className='st'+(cls?' '+cls:'');}
+
+async function preparar(){
+  const m=parseInt($('modelo').value,10);
+  $('btnPrep').disabled=true;
+  setSt('stPrep','Preparando… (pode levar de 10 segundos a 1 minuto)');
+  try{
+    if(pose){try{pose.close()}catch(e){}}
+    pose=new Pose({locateFile:f=>f});
+    pose.setOptions({modelComplexity:m,smoothLandmarks:true,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
+    pose.onResults(r=>{lastRes=r;});
+    const t0=performance.now();
+    await pose.initialize();
+    // Passa um quadro em branco para forçar o download/carregamento do modelo agora (e não só na primeira análise).
+    const tmp=document.createElement('canvas');tmp.width=64;tmp.height=64;
+    tmp.getContext('2d').fillRect(0,0,64,64);
+    await pose.send({image:tmp});
+    poseModel=m;ready=true;
+    if('serviceWorker' in navigator){try{await navigator.serviceWorker.register('sw-analise.js');}catch(e){}}
+    setSt('stPrep','✅ Pronto em '+((performance.now()-t0)/1000).toFixed(1)+' s. Pode ligar o modo avião e escolher o vídeo.','ok');
+    atualizaBtn();
+  }catch(e){
+    ready=false;
+    setSt('stPrep','❌ Não consegui preparar: '+(e&&e.message?e.message:e),'err');
+  }
+  $('btnPrep').disabled=false;
+}
+$('btnPrep').onclick=preparar;
+$('modelo').onchange=()=>{if(ready&&poseModel!==parseInt($('modelo').value,10)){ready=false;setSt('stPrep','Modelo mudou: toque em Preparar de novo.','warn');atualizaBtn();}};
+function atualizaBtn(){$('btnAn').disabled=!(ready&&$('arq').files&&$('arq').files[0]);}
+$('arq').onchange=atualizaBtn;
+$('btnCancel').onclick=()=>{cancel=true;};
+
+function ang(a,b,c){
+  const v1=[a.x-b.x,a.y-b.y],v2=[c.x-b.x,c.y-b.y];
+  const d=(v1[0]*v2[0]+v1[1]*v2[1])/((Math.hypot(...v1)*Math.hypot(...v2))||1e-9);
+  return Math.acos(Math.max(-1,Math.min(1,d)))*180/Math.PI;
+}
+function ids(med){
+  const [tipo,lado]=med.split('-');const E=lado==='E';
+  return tipo==='J'?(E?[23,25,27]:[24,26,28]):(E?[11,13,15]:[12,14,16]);
+}
+function nomeMed(med){return {'J-E':'Joelho esquerdo','J-D':'Joelho direito','C-E':'Cotovelo esquerdo','C-D':'Cotovelo direito'}[med];}
+
+function seek(v,t){return new Promise(res=>{const f=()=>{v.removeEventListener('seeked',f);res();};v.addEventListener('seeked',f);v.currentTime=t;});}
+
+function desenha(ctx,cv,lm){
+  if(!lm)return;
+  const w=cv.width,h=cv.height;
+  ctx.lineWidth=Math.max(3,w/150);
+  for(const [a,b] of CONN){
+    const p=lm[a],q=lm[b];if(!p||!q)continue;
+    const ok=Math.min(p.visibility||0,q.visibility||0)>0.6;
+    ctx.strokeStyle=ok?'#27d063':'#ff4d3d';
+    ctx.beginPath();ctx.moveTo(p.x*w,p.y*h);ctx.lineTo(q.x*w,q.y*h);ctx.stroke();
+  }
+  ctx.fillStyle='#ffd23f';
+  for(const k of [11,12,13,14,15,16,23,24,25,26,27,28]){const p=lm[k];if(!p)continue;ctx.beginPath();ctx.arc(p.x*w,p.y*h,Math.max(4,w/110),0,6.3);ctx.fill();}
+}
+
+async function analisar(){
+  const file=$('arq').files[0];if(!file||!ready)return;
+  cancel=false;$('btnAn').disabled=true;$('btnCancel').disabled=false;$('cardRes').style.display='none';
+  const vid=$('vid');
+  const url=URL.createObjectURL(file);vid.src=url;
+  await new Promise((ok,ko)=>{vid.onloadedmetadata=ok;vid.onerror=()=>ko(new Error('O navegador não conseguiu abrir este vídeo.'));});
+  try{
+    const dur=vid.duration,vw=vid.videoWidth,vh=vid.videoHeight,fps=parseInt($('fps').value,10);
+    const maxLado=720,s=Math.min(1,maxLado/Math.max(vw,vh));
+    const cw=Math.round(vw*s),ch=Math.round(vh*s);
+    const cv=$('cv');cv.width=cw;cv.height=ch;const ctx=cv.getContext('2d');
+    const N=Math.floor(dur*fps);
+    const med=$('medida').value,[ia,ib,ic]=ids(med);
+    const ang_=[],tt=[],vis=[],ms=[];let det=0;
+    const T0=performance.now();
+    for(let k=0;k<N;k++){
+      if(cancel)break;
+      const t=k/fps;
+      await seek(vid,Math.min(t,dur-0.001));
+      ctx.drawImage(vid,0,0,cw,ch);
+      lastRes=null;
+      const t1=performance.now();
+      await pose.send({image:cv});
+      ms.push(performance.now()-t1);
+      const lm=lastRes&&lastRes.poseLandmarks;
+      if(lm){
+        det++;
+        const A={x:lm[ia].x*cw,y:lm[ia].y*ch},B={x:lm[ib].x*cw,y:lm[ib].y*ch},C={x:lm[ic].x*cw,y:lm[ic].y*ch};
+        ang_.push(ang(A,B,C));vis.push((lm[ia].visibility+lm[ib].visibility+lm[ic].visibility)/3);
+        desenha(ctx,cv,lm);
+      }else{ang_.push(NaN);vis.push(NaN);}
+      tt.push(t);
+      if(k%3===0){
+        const el=(performance.now()-T0)/1000;
+        $('prog').style.width=(100*(k+1)/N)+'%';
+        setSt('stAn','Analisando… quadro '+(k+1)+' de '+N+' · '+el.toFixed(0)+' s · falta ~'+Math.round(el/(k+1)*(N-k-1))+' s');
+      }
+    }
+    const total=(performance.now()-T0)/1000;
+    $('prog').style.width='100%';
+    if(cancel){setSt('stAn','Cancelado.','warn');}
+    else{
+      setSt('stAn','✅ Terminou em '+total.toFixed(0)+' s.','ok');
+      mostra({file,dur,vw,vh,fps,N:tt.length,det,total,ms,ang_,tt,vis,med});
+    }
+  }catch(e){setSt('stAn','❌ Erro: '+(e&&e.message?e.message:e),'err');}
+  URL.revokeObjectURL(url);
+  $('btnAn').disabled=false;$('btnCancel').disabled=true;
+}
+$('btnAn').onclick=analisar;
+
+function suaviza(a){const o=[];for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=i-1;j<=i+1;j++){if(j>=0&&j<a.length&&!isNaN(a[j])){s+=a[j];n++;}}o.push(n?s/n:NaN);}return o;}
+function preenche(a){const o=a.slice();for(let i=0;i<o.length;i++){if(isNaN(o[i])){let j=i-1;while(j>=0&&isNaN(o[j]))j--;o[i]=j>=0?o[j]:NaN;}}for(let i=o.length-1;i>=0;i--){if(isNaN(o[i])){let j=i+1;while(j<o.length&&isNaN(o[j]))j++;o[i]=j<o.length?o[j]:0;}}return o;}
+function picos(s,fps,limiar){
+  const c=[];
+  for(let i=1;i<s.length-1;i++){if(s[i]>=s[i-1]&&s[i]>s[i+1])c.push(i);}
+  const out=[];
+  for(const i of c){
+    let l=s[i],j=i;while(j>0&&s[j]<=s[i]){l=Math.min(l,s[j]);j--;}
+    let r=s[i];j=i;while(j<s.length-1&&s[j]<=s[i]){r=Math.min(r,s[j]);j++;}
+    const prom=s[i]-Math.max(l,r);
+    if(prom>=limiar)out.push(i);
+  }
+  const fin=[];const dmin=Math.round(0.8*fps);
+  for(const i of out){if(fin.length&&i-fin[fin.length-1]<dmin){if(s[i]>s[fin[fin.length-1]])fin[fin.length-1]=i;}else fin.push(i);}
+  return fin;
+}
+function pct(a,p){const b=a.slice().sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.floor(p*b.length))];}
+const f1=x=>(Math.round(x*10)/10).toFixed(1).replace('.',',');
+
+function mostra(R){
+  const s=suaviza(preenche(R.ang_));
+  const lim=Math.max(15,0.4*(pct(s,.95)-pct(s,.05)));
+  const pk=picos(s,R.fps,lim);
+  const reps=[];
+  for(let j=0;j<pk.length;j++){
+    const p=pk[j];
+    const a=j>0?pk[j-1]:Math.max(0,p-Math.round(R.fps*3)),b=j+1<pk.length?pk[j+1]:Math.min(s.length-1,p+Math.round(R.fps*3));
+    let lo=a,mn=1e9;for(let i=a;i<=p;i++)if(s[i]<mn){mn=s[i];lo=i;}
+    let hi=p,mn2=1e9;for(let i=p;i<=b;i++)if(s[i]<mn2){mn2=s[i];hi=i;}
+    reps.push({n:j+1,max:s[p],min:Math.min(mn,mn2),t1:(p-lo)/R.fps,t2:(hi-p)/R.fps});
+  }
+  const detPct=100*R.det/R.N;
+  const visOk=R.vis.filter(x=>!isNaN(x));const visM=visOk.length?visOk.reduce((x,y)=>x+y,0)/visOk.length:0;
+  const msv=R.ms.slice().sort((a,b)=>a-b);const med=msv[Math.floor(msv.length/2)],p95=msv[Math.floor(msv.length*.95)];
+  const mem=navigator.deviceMemory?navigator.deviceMemory+' GB':'?';
+  const ua=(navigator.userAgent.match(/\(([^)]*)\)/)||['',''])[1];
+  const modelo=poseModel===0?'Leve':'Completo';
+  const razao=R.total/R.dur;
+  const linhas=[
+    'TESTE Método Pleno — análise por vídeo',
+    'Aparelho: '+ua+' | núcleos: '+(navigator.hardwareConcurrency||'?')+' | memória: '+mem,
+    'Internet durante o teste: '+(navigator.onLine?'COM internet':'SEM internet'),
+    'Modelo: '+modelo+' | '+R.fps+' quadros/s analisados',
+    'Vídeo: '+R.file.name+' | '+R.vw+'x'+R.vh+' | '+f1(R.dur)+' s | '+f1(R.file.size/1048576)+' MB',
+    'Tempo de análise: '+f1(R.total)+' s ('+f1(razao)+' vezes a duração do vídeo)',
+    'Por quadro: mediana '+f1(med)+' ms, 95% abaixo de '+f1(p95)+' ms',
+    'Corpo detectado em '+f1(detPct)+'% dos quadros | confiança média da articulação: '+f1(visM*100)+'%',
+    'Medida: '+nomeMed(R.med)+' | repetições encontradas: '+reps.length+(reps.length?' | amplitude '+Math.round(Math.min(...reps.map(r=>r.min)))+'° a '+Math.round(Math.max(...reps.map(r=>r.max)))+'°':''),
+  ];
+  reps.forEach(r=>linhas.push('  rep '+r.n+': '+Math.round(r.min)+'° a '+Math.round(r.max)+'° | sobe '+f1(r.t1)+' s | desce '+f1(r.t2)+' s'));
+  $('txt').value=linhas.join('\n');
+  $('resumo').innerHTML='<div class="st '+(razao<=1.5?'ok':razao<=4?'warn':'err')+'"><b>'+f1(R.total)+' s</b> para analisar <b>'+f1(R.dur)+' s</b> de vídeo ('+f1(razao)+'×)<br>Corpo detectado em <b>'+f1(detPct)+'%</b> dos quadros · confiança '+f1(visM*100)+'%<br><b>'+reps.length+'</b> repetições · '+nomeMed(R.med)+'</div>';
+  let h='<table><tr><th>Rep</th><th>Mín.</th><th>Máx.</th><th>Sobe</th><th>Desce</th></tr>';
+  reps.forEach(r=>{h+='<tr><td>'+r.n+'</td><td>'+Math.round(r.min)+'°</td><td>'+Math.round(r.max)+'°</td><td>'+f1(r.t1)+' s</td><td>'+f1(r.t2)+' s</td></tr>';});
+  $('tabReps').innerHTML=h+'</table>';
+  // gráfico
+  const g=$('graf'),x=g.getContext('2d');x.clearRect(0,0,g.width,g.height);
+  const mn=Math.min(...s),mx=Math.max(...s),W=g.width,H=g.height,pad=34;
+  x.strokeStyle='#e0e0e0';x.fillStyle='#555';x.font='16px sans-serif';x.lineWidth=1;
+  for(let a=Math.ceil(mn/30)*30;a<=mx;a+=30){const yy=H-pad-(a-mn)/(mx-mn||1)*(H-2*pad);x.beginPath();x.moveTo(pad,yy);x.lineTo(W-6,yy);x.stroke();x.fillText(a+'°',2,yy-2);}
+  x.strokeStyle='#12264a';x.lineWidth=2.5;x.beginPath();
+  s.forEach((v,i)=>{const xx=pad+i/(s.length-1||1)*(W-pad-8),yy=H-pad-(v-mn)/(mx-mn||1)*(H-2*pad);i?x.lineTo(xx,yy):x.moveTo(xx,yy);});x.stroke();
+  x.fillStyle='#c9a24a';pk.forEach(i=>{const xx=pad+i/(s.length-1||1)*(W-pad-8),yy=H-pad-(s[i]-mn)/(mx-mn||1)*(H-2*pad);x.beginPath();x.arc(xx,yy,5,0,6.3);x.fill();});
+  x.fillStyle='#555';x.fillText('tempo →  '+f1(R.dur)+' s',W-150,H-8);
+  $('cardRes').style.display='block';
+  $('cardRes').scrollIntoView({behavior:'smooth'});
+}
+$('btnCopy').onclick=async()=>{
+  const t=$('txt');t.select();
+  try{await navigator.clipboard.writeText(t.value);$('btnCopy').textContent='✅ Copiado';}
+  catch(e){document.execCommand('copy');$('btnCopy').textContent='✅ Copiado (ou selecione e copie)';}
+  setTimeout(()=>$('btnCopy').textContent='Copiar resultado',2500);
+};
+})();
+</script>
+</body>
+</html>
